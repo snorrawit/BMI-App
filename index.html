@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<link rel="manifest" href="manifest.json">
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Health & BMI</title>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+
+@import url('https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600&display=swap');
+
+body{
+font-family:'Kanit',sans-serif;
+margin:0;
+background:linear-gradient(-45deg,#667eea,#764ba2,#6dd5fa,#c2e9fb);
+background-size:400% 400%;
+animation:bgMove 15s ease infinite;
+color:#333;
+}
+
+@keyframes bgMove{
+0%{background-position:0% 50%}
+50%{background-position:100% 50%}
+100%{background-position:0% 50%}
+}
+
+.main{
+padding:25px;
+max-width:900px;
+margin:auto;
+}
+
+/* Glass Card */
+.card{
+backdrop-filter:blur(15px);
+background:rgba(255,255,255,0.8);
+border-radius:20px;
+padding:25px;
+margin-bottom:25px;
+box-shadow:0 10px 30px rgba(0,0,0,0.15);
+transition:0.4s;
+animation:fadeUp 0.6s ease;
+}
+
+.card:hover{
+transform:translateY(-6px) scale(1.01);
+}
+
+@keyframes fadeUp{
+from{opacity:0; transform:translateY(40px)}
+to{opacity:1; transform:translateY(0)}
+}
+
+/* Input */
+input{
+width:100%;
+padding:12px;
+margin:8px 0;
+border-radius:12px;
+border:none;
+background:#f1f3f8;
+font-size:15px;
+transition:0.3s;
+}
+
+input:focus{
+background:white;
+box-shadow:0 0 10px #667eea55;
+outline:none;
+}
+
+/* Button */
+button{
+width:100%;
+padding:13px;
+border:none;
+border-radius:14px;
+background:linear-gradient(45deg,#667eea,#764ba2);
+color:white;
+font-weight:bold;
+cursor:pointer;
+margin-top:12px;
+transition:0.3s;
+}
+
+button:hover{
+transform:translateY(-2px);
+box-shadow:0 8px 20px rgba(0,0,0,0.25);
+}
+
+/* Table */
+table{
+width:100%;
+border-collapse:collapse;
+margin-top:12px;
+}
+
+td,th{
+padding:10px;
+border-bottom:1px solid #ddd;
+}
+
+/* Sleep Overlay */
+#sleepAlert{
+display:none;
+position:fixed;
+top:0;
+left:0;
+width:100%;
+height:100%;
+background:linear-gradient(180deg,#0f2027,#203a43,#2c5364);
+color:white;
+z-index:999;
+align-items:center;
+justify-content:center;
+flex-direction:column;
+animation:fadeIn 1s;
+}
+
+@keyframes fadeIn{
+from{opacity:0}
+to{opacity:1}
+}
+
+/* Clock */
+#clock{
+font-size:30px;
+font-weight:bold;
+color:#667eea;
+}
+
+/* Streak */
+#streakText{
+font-size:20px;
+color:#ff9800;
+}
+
+</style>
+</head>
+<script>
+if ("serviceWorker" in navigator) {
+navigator.serviceWorker.register("sw.js");
+}
+</script>
+
+<body>
+
+<div id="sleepAlert">
+<h1>🌙 ควรนอนได้แล้ว</h1>
+<button onclick="enterSite()">ตกลง เข้าเว็บ</button>
+</div>
+
+<div class="main">
+
+<h1 style="text-align:center;color:white;">💙 Health & BMI Dashboard</h1>
+
+<div class="card" id="loginBox">
+<h3>เข้าสู่ระบบ</h3>
+<input id="user" placeholder="ชื่อผู้ใช้">
+<input id="pass" type="password" placeholder="รหัสผ่าน">
+<button onclick="register()">สมัครสมาชิก</button>
+<button onclick="login()">เข้าสู่ระบบ</button>
+</div>
+
+<div id="home" style="display:none">
+
+<div class="card">
+<h3 id="welcome"></h3>
+
+<h2 id="clock"></h2>
+<h3 id="streakText"></h3>
+
+<input id="height" placeholder="ส่วนสูง (ซม.)">
+<input id="weight" placeholder="น้ำหนัก (กก.)">
+<input id="goal" placeholder="เป้าหมาย (กก.)">
+
+<button onclick="saveData()">บันทึกข้อมูล</button>
+
+<h4 id="goalText"></h4>
+<h4 id="bmiLevel"></h4>
+</div>
+
+<div class="card">
+<h3>📉 กราฟน้ำหนัก</h3>
+<canvas id="weightChart"></canvas>
+</div>
+
+<div class="card">
+<h3>📊 กราฟ BMI</h3>
+<canvas id="bmiChart"></canvas>
+</div>
+
+<div class="card">
+<h3>📊 ตารางค่าดัชนี BMI</h3>
+<table>
+<tr><th>BMI</th><th>ระดับ</th></tr>
+<tr><td>น้อยกว่า 18.5</td><td>ผอม</td></tr>
+<tr><td>18.5 - 22.9</td><td>ปกติ</td></tr>
+<tr><td>23 - 24.9</td><td>น้ำหนักเกิน</td></tr>
+<tr><td>25 - 29.9</td><td>อ้วนระดับ 1</td></tr>
+<tr><td>30 ขึ้นไป</td><td>อ้วนระดับ 2</td></tr>
+</table>
+</div>
+
+<button onclick="logout()">ออกจากระบบ</button>
+
+</div>
+</div>
+
+<script>
+
+let currentUser="";
+let weightChart;
+let bmiChart;
+
+/* Sleep Alert */
+let hour=new Date().getHours();
+if(hour>=22 || hour<5){
+sleepAlert.style.display="flex";
+}
+
+function enterSite(){
+sleepAlert.style.display="none";
+}
+
+/* Clock */
+setInterval(()=>{
+clock.innerText=new Date().toLocaleTimeString();
+},1000);
+
+/* Register */
+function register(){
+let u=user.value;
+let p=pass.value;
+if(!u||!p) return alert("กรอกข้อมูล");
+localStorage.setItem("user_"+u,p);
+alert("สมัครสำเร็จ");
+}
+
+/* Login */
+function login(){
+
+let u=user.value;
+let p=pass.value;
+
+if(localStorage.getItem("user_"+u)===p){
+
+currentUser=u;
+loginBox.style.display="none";
+home.style.display="block";
+welcome.innerText="สวัสดี "+u;
+
+loadCharts();
+updateStreak();
+
+}else alert("ข้อมูลไม่ถูกต้อง");
+
+}
+
+/* Save */
+function saveData(){
+
+let h=height.value/100;
+let w=weight.value;
+let goalValue=goal.value;
+
+if(!h||!w) return alert("กรอกข้อมูล");
+
+let bmi=(w/(h*h)).toFixed(2);
+
+let history=JSON.parse(localStorage.getItem("history_"+currentUser))||[];
+
+history.push({
+date:new Date().toLocaleDateString(),
+weight:Number(w),
+bmi:Number(bmi)
+});
+
+localStorage.setItem("history_"+currentUser,JSON.stringify(history));
+
+/* Goal */
+if(goalValue){
+let diff=(w-goalValue).toFixed(1);
+goalText.innerText= diff>0 ? "เหลือลดอีก "+diff+" กก." : "ถึงเป้าแล้ว 🎉";
+}
+
+/* BMI Level */
+let level="";
+let color="#4caf50";
+
+if(bmi<18.5){ level="ผอม"; color="#2196f3";}
+else if(bmi<23){ level="ปกติ"; color="#4caf50";}
+else if(bmi<25){ level="น้ำหนักเกิน"; color="#ff9800";}
+else { level="อ้วน"; color="#f44336"; }
+
+bmiLevel.innerText="ระดับ BMI : "+level;
+bmiLevel.style.color=color;
+
+/* Streak */
+let today=new Date().toLocaleDateString();
+let lastDate=localStorage.getItem("lastDate_"+currentUser);
+let streak=Number(localStorage.getItem("streak_"+currentUser)||0);
+
+if(!lastDate){ streak=1;}
+else{
+let y=new Date();
+y.setDate(y.getDate()-1);
+y=y.toLocaleDateString();
+
+if(lastDate===y) streak++;
+else if(lastDate!==today) streak=1;
+}
+
+localStorage.setItem("streak_"+currentUser,streak);
+localStorage.setItem("lastDate_"+currentUser,today);
+
+updateStreak();
+loadCharts();
+}
+
+/* Streak */
+function updateStreak(){
+let s=Number(localStorage.getItem("streak_"+currentUser)||0);
+streakText.innerText="🔥".repeat(s)+" ("+s+" วัน)";
+}
+
+/* Charts */
+function loadCharts(){
+
+let history=JSON.parse(localStorage.getItem("history_"+currentUser))||[];
+
+let labels=history.map(h=>h.date);
+let weights=history.map(h=>h.weight);
+let bmis=history.map(h=>h.bmi);
+
+if(weightChart) weightChart.destroy();
+if(bmiChart) bmiChart.destroy();
+
+weightChart=new Chart(weightChart=document.getElementById("weightChart"),{
+type:"line",
+data:{labels:labels,datasets:[{
+label:"น้ำหนัก",
+data:weights,
+tension:0.4
+}]}
+});
+
+bmiChart=new Chart(bmiChart=document.getElementById("bmiChart"),{
+type:"line",
+data:{labels:labels,datasets:[{
+label:"BMI",
+data:bmis,
+tension:0.4
+}]}
+});
+}
+
+function logout(){
+location.reload();
+}
+
+</script>
+</body>
+</html>
